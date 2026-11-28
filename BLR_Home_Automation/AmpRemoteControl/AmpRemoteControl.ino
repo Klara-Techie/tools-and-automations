@@ -7,6 +7,7 @@
 
 #include "config.h"
 #include "AudioControl.h"
+#include "DecoderControl.h"
 #include "HomeNetwork.h"
 #include "KnobLights.h"
 #include "PresetManager.h"
@@ -14,6 +15,11 @@
 #include "WebPageGz.h"
 
 AudioControl audio;
+DecoderControl decoder;
+static_assert(!kDecoderEnabled ||
+              (KNOB_LED_PIN != kDecoderAPin && KNOB_LED_PIN != kDecoderBPin &&
+               KNOB_LED_PIN != kDecoderDolbyPin && KNOB_LED_PIN != kDecoderDtsPin &&
+               KNOB_LED_PIN != kDecoderPcmPin), "Decoder GPIO conflicts with knob lighting");
 HomeNetwork homeNetwork;
 PresetManager presets;
 KnobLights knobLights;
@@ -46,7 +52,8 @@ String randomHex(size_t bytes) {
 void reply(int code, const char *type, const String &body) {
   const String path = server.uri();
   if (code >= 400 && server.method() == HTTP_POST &&
-      (path == "/api/state" || path == "/api/presets" || path == "/api/knob-lights")) {
+      (path == "/api/state" || path == "/api/presets" || path == "/api/knob-lights" ||
+       path == "/api/decoder")) {
     Serial.printf("[WARN] Action %s: HTTP %d\n", path.c_str(), code);
   }
   server.sendHeader("Cache-Control", "no-store");
@@ -91,6 +98,11 @@ bool buildState(String &body) {
   doc["homeConfigured"] = homeNetwork.configured();
   doc["homeAddress"] = WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : "";
   doc["masterUrl"] = String("http://") + MASTER_IP.toString() + "/";
+  JsonObject decoderState = doc.createNestedObject("decoder");
+  decoderState["available"] = decoder.ready();
+  decoderState["source"] = DecoderControl::sourceName(decoder.source());
+  decoderState["format"] = decoder.format();
+  decoderState["settling"] = decoder.settling();
   JsonObject lights = doc.createNestedObject("knobLights");
   lights["available"] = knobLights.ready();
   lights["on"] = knobLights.settings().on;
@@ -226,6 +238,36 @@ void markAudioChanged() {
   changedAt = millis();
 }
 
+void handleDecoder() {
+  if (!authorized()) { reply(403, "text/plain", "Not authorized"); return; }
+  if (!decoder.ready()) { reply(503, "text/plain", "Decoder control disabled"); return; }
+  if (audioFault) { reply(503, "text/plain", "Audio control fault; restart required"); return; }
+  const String body = server.arg("plain");
+  if (body.length() > 256) { reply(413, "text/plain", "Request too large"); return; }
+  StaticJsonDocument<384> doc;
+  if (deserializeJson(doc, body)) { reply(400, "text/plain", "Invalid decoder request"); return; }
+  if (!doc["revision"].is<uint32_t>() || doc["revision"].as<uint32_t>() != revision) {
+    reply(409, "text/plain", "Invalid or stale request; reload the state");
+    return;
+  }
+  DecoderControl::Source source;
+  if (!doc["source"].is<const char *>() ||
+      !DecoderControl::parseSource(doc["source"].as<const char *>(), source)) {
+    reply(400, "text/plain", "Unsupported decoder source");
+    return;
+  }
+  if (source != decoder.source()) {
+    AudioState safe = audio.state();
+    safe.masterMuted = true;
+    if (!audio.apply(safe)) { reply(500, "text/plain", "Could not mute before source change"); return; }
+    decoder.select(source);
+    markAudioChanged();
+    Serial.printf("[INFO] Requested decoder source: %s; master left muted\n",
+                  DecoderControl::sourceName(source));
+  }
+  sendState();
+}
+
 void handleUpdate() {
   if (!authorized()) {
     reply(403, "text/plain", "Not authorized");
@@ -249,6 +291,10 @@ void handleUpdate() {
   AudioState next;
   if (!readState(doc["state"].as<JsonObjectConst>(), next)) {
     reply(400, "text/plain", "Invalid or unsupported settings");
+    return;
+  }
+  if (decoder.settling() && !next.masterMuted) {
+    reply(400, "text/plain", "Decoder source is settling; wait before unmuting");
     return;
   }
   if (!next.hardware.leftRightMulti || !next.hardware.surroundMulti ||
@@ -370,6 +416,10 @@ void setup() {
     Serial.println("ERROR: Invalid initial audio state; firmware stopped.");
     while (true) delay(1000);
   }
+  decoder.begin();
+  Serial.println(decoder.ready() ?
+                 "[INFO] FT003 enabled: transistor A/B GPIO25/26; isolated LED GPIO32/33/34; source ARC" :
+                 "[INFO] FT003 control disabled");
 
   Serial.println("[INFO] Starting receiver access point");
   WiFi.mode(WIFI_AP_STA);
@@ -425,11 +475,13 @@ void setup() {
   server.on("/api/state", HTTP_POST, handleUpdate);
   server.on("/api/presets", HTTP_POST, handlePreset);
   server.on("/api/knob-lights", HTTP_POST, handleKnobLights);
+  server.on("/api/decoder", HTTP_POST, handleDecoder);
   server.onNotFound([]() { reply(404, "text/plain", "Not found"); });
   server.begin();
   Serial.println("[INFO] Receiver web server started on port 80");
   homeNetwork.begin();
-  if (!initial.masterMuted && !audio.apply(initial)) {
+  // Decoder starts on ARC; do not restore an unmuted state into an unverified source.
+  if (!decoder.ready() && !initial.masterMuted && !audio.apply(initial)) {
     audioFault = true;
     audioWarning = "Unable to restore sound; receiver remains muted. Restart required.";
     Serial.println(audioWarning);
@@ -451,6 +503,7 @@ void loop() {
     Serial.println();
   }
   knobLights.tick();
+  decoder.tick();
   if (!audioFault && !audio.tick()) {
     audioFault = true;
     AudioState safe = audio.state();

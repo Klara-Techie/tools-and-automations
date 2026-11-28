@@ -121,22 +121,23 @@ L/R and C/SW/SL/SR are routed from the decoder's six analog outputs through
 their respective volume controls. At startup, older saved routing is changed to
 the 5.1 multichannel input and REC is disabled. Other routing options are not
 available in this configuration. Backup restores also retain 5.1 routing and
-leave REC disabled. The receiver starts muted and respects saved mute and volume
-settings. Verify the wiring and all six outputs on hardware.
+leave REC disabled. The receiver respects saved volume settings; FT003-enabled
+startup always stays muted. Verify the wiring and all six outputs on hardware.
 
-HDMI, coaxial and optical source switching has not been implemented or shown
-in the interface. Their digital audio requires suitable external
-decoding/conversion to six analog channels; the FR6311 cannot decode those
-signals.
+The FT003 decoder source radio buttons support HDMI ARC, OPTICAL, COAXIAL
+and AUX. Dolby Digital (AC3), DTS and PCM / Pro Logic II indicators are read
+from isolated LED sensing inputs; see [FT003 wiring](#ft003-decoder-control).
+The FR6311 still receives six analog channels and cannot decode digital audio.
 
-The sketch initializes all four formats muted, then ramps up if the saved
+The sketch initializes all four FR6311 command formats muted. With FT003
+control enabled it stays muted on startup; otherwise it ramps up if the saved
 state was unmuted. It remembers settings in ESP32 NVS, saving once changes
 have stopped for 2 seconds so dragging a control does not write flash on every
 step; save errors are displayed and retried. A power loss within those 2
 seconds, or during a failed or interrupted flash write, can lose the latest
 change. If last-volume restore is disabled, the configured startup volume is
-used instead of the previous master level. The saved mute state is restored in
-either case. Maximum volume limits attenuation only, not the separate input
+used instead of the previous master level. The saved mute state is restored only when FT003 control is disabled.
+Maximum volume limits attenuation only, not the separate input
 and output gains. Changes from multiple browsers are checked against a state
 revision. Backups contain audio settings, not presets or Wi-Fi credentials.
 
@@ -196,6 +197,128 @@ outputs; use a suitable level shifter if required. Do not assume direct
 connection is compatible, and avoid driving the IC while it is unpowered.
 Verify that GPIO16 and GPIO17 are available on the specific ESP32 module.
 
+## FT003 decoder control
+
+Enabled by default in `DecoderControl.h` for a classic ESP32 DevKit with
+these GPIOs available. Set `kDecoderEnabled = false` if the interfaces are
+not installed. Verify the module marking: a DevKit name alone does not identify
+every ESP32 variant or its available pins. Knob-light pin conflicts fail compilation.
+The manual specifies logic states but **not voltage thresholds, LED polarity or
+the optional GPIO-header protocol**. The firmware assumes the A/B and LED lines
+are 3.3 V logic compatible, as measured on the bench. Firmware being enabled is
+not electrical validation. Do not connect any line to an ESP32 GPIO until it has
+been measured; ESP32 inputs are not 5 V tolerant.
+
+### Pin summary
+
+| ESP32 GPIO | Direction | Signal | Connect to | Interface required |
+| --- | --- | --- | --- | --- |
+| GPIO25 | Output | Decoder A (source select) | Decoder A input | Direct, 3.3 V logic |
+| GPIO26 | Output | Decoder B (source select) | Decoder B input | Direct, 3.3 V logic |
+| GPIO32 | Input | DOLBY / DD LED | Decoder DD LED line | Direct, external 10 kOhm pull-up to 3.3 V |
+| GPIO33 | Input | DTS LED | Decoder DTS LED line | Direct, external 10 kOhm pull-up to 3.3 V |
+| GPIO34 | Input | PCM LED | Decoder PCM LED line | Direct, external 10 kOhm pull-up to 3.3 V (input-only pin) |
+| 3.3 V | Power | ESP logic / pull-up rail | Pull-up resistors only | Do not power the decoder from it |
+| GND | Common | ESP signal ground | Decoder signal GND (common reference) | Must be common with the decoder |
+
+GPIO25/26 are output pins. GPIO32/33/34 are input pins; GPIO34 has no internal
+pull-up, so all three LED inputs use an external 10 kOhm pull-up to 3.3 V. The
+decoder connector pin numbers for A, B and the LED pads must be taken from the
+FT003 manual's connector diagram and marked on the board before wiring.
+
+### A/B source-select lines (GPIO25 = A, GPIO26 = B)
+
+```
+ESP32 GPIO25 ──────────── Decoder A (connector pin)
+ESP32 GPIO26 ──────────── Decoder B (connector pin)
+ESP32 GND ─────────────── Decoder signal GND (common reference)
+```
+
+- The ESP32 drives each line directly at 3.3 V logic: HIGH = 3.3 V, LOW = 0 V.
+- Before connecting, measure with the decoder powered and the ESP unconnected.
+  The A/B idle level must be 3.3 V or lower. If the decoder holds either line
+  above 3.3 V, do not connect it directly.
+- A 220 Ohm to 1 kOhm series resistor on each line limits current if it is shorted.
+
+Truth table at the decoder inputs, and the matching ESP32 outputs:
+
+| Source | Decoder A | Decoder B | GPIO25 (A) | GPIO26 (B) |
+| --- | --- | --- | --- | --- |
+| HDMI ARC | LOW | LOW | LOW | LOW |
+| OPTICAL | LOW | HIGH | LOW | HIGH |
+| COAXIAL | HIGH | LOW | HIGH | LOW |
+| AUX | HIGH | HIGH | HIGH | HIGH |
+
+### LED sensing lines (GPIO32 DOLBY/DD, GPIO33 DTS, GPIO34 PCM)
+
+```
+Decoder DD LED line  ──────── GPIO32 ──┬── 3.3 V via 10 kOhm (each line)
+Decoder DTS LED line ──────── GPIO33 ──┤
+Decoder PCM LED line ──────── GPIO34 ──┘
+Decoder GND ───────────────── ESP32 GND
+```
+
+- The firmware assumes each LED line is **LOW when its format LED is lit** and
+  HIGH when off, with the 10 kOhm resistor as the pull-up. Confirm this with a
+  meter before connecting. If a line is HIGH when lit, invert its test in
+  `DecoderControl::tick()` in `DecoderControl.h`.
+- Confirm that the lit level is 3.3 V or lower. Also confirm that the line
+  never exceeds 3.3 V, since the pull-up rail is 3.3 V.
+- The LED pads must not be connected to 3.3 V without the pull-up resistor.
+
+### Wiring checklist
+
+1. Confirm the ESP32 module marking, and that GPIO25, 26, 32, 33 and 34 are
+   free and usable on the exact module.
+2. Measure the decoder's A/B pull-up voltage, sink requirement, LED pad voltages
+   and LED polarity. Record the values.
+3. Connect the two A/B lines and three LED lines directly on a bench board
+   with the 10 kOhm pull-ups, and keep the decoder's signal GND common with the ESP.
+4. With the amplifier and speakers disconnected, power the decoder, then check
+   each of the four A/B combinations with a meter.
+5. Play known content in each format and confirm the matching LED sensor input
+   goes LOW only for its format.
+6. Confirm GPIO sensing stays within 0 to 3.3 V during power-up and power-down.
+
+### Safety warnings
+
+- Do not connect decoder power (+8 to +24 V or the regulated 5 V) to any ESP32 pin.
+- Do not connect any A/B or LED line above 3.3 V to an ESP32 GPIO.
+- ESP32 GPIO pins are not 5 V tolerant.
+- Never connect the decoder's +8 to +24 V supply to any ESP32 pin or the 3.3 V
+  rail.
+- Keep the FT003 PWR pin and the optional GPIO header unchanged.
+
+The decoder's own LED-driver polarity and the A/B input thresholds are the
+remaining checks; both are confirmed by the bench measurements in the checklist
+before the direct connection is used.
+
+Keep the FT003 PWR pin and undocumented optional GPIO header unchanged.
+Power control and the separate STATUS LED's blink-pattern interpretation are
+not implemented. The PCM indicator represents the manual's PCM / Pro Logic II
+condition, not a general PCM detector.
+
+Startup selects ARC and leaves the master muted. A different source first
+sends master mute, changes A/B, and blocks unmuting for 1 second; it never
+automatically unmutes. That delay is a software guard, not a manufacturer
+settling-time guarantee. Wait for the decoder to settle before manually unmuting.
+The source is held in RAM only and resets to ARC on ESP restart; audio backups
+and presets do not include it. The displayed source is the **commanded**
+selection, not readback. Resetting the decoder alone does not confirm or restore
+its source; reselect a different source and then the desired source if necessary.
+
+LEDs are sampled every 20 ms and accepted after 120 ms of stable input.
+Format is hidden during the 1-second source settling window. No active LEDs
+shows "No format LED active", not "No signal": silence, an unpowered decoder
+and disconnected sensors cannot be distinguished this way. Multiple active
+LEDs show a conflict rather than falsely selecting a format. The existing
+state polling updates the display approximately every 2 seconds (400 ms while
+settling or volume ramping); there are no new periodic HTTP requests.
+
+Before connecting an amplifier, verify all four A/B combinations at the
+decoder connector, test each format with known content, and check that GPIO
+sensing voltages stay within 0 to 3.3 V under power-up/down conditions.
+
 ## Audio-path test idea
 
 An ESP32-generated test tone and a measured FL output could help check relative
@@ -245,6 +368,14 @@ g++ -std=c++11 -I. tests\FR6311CommandsTest.cpp FR6311Commands.cpp -o fr6311-tes
 .\fr6311-test.exe
 g++ -std=c++11 -Itests\fakes -I. tests\AudioControlTest.cpp AudioControl.cpp FR6311Commands.cpp -o audio-control-test.exe
 .\audio-control-test.exe
+```
+
+`tests/DecoderControlTest.cpp` tests the direct A/B mapping,
+LED debounce/conflicts, source settling and clock wraparound:
+
+```
+g++ -std=c++11 -Itests\fakes -I. tests\DecoderControlTest.cpp -o decoder-control-test.exe
+.\decoder-control-test.exe
 ```
 
 These tests do not validate electrical timing, analog behavior, or board wiring.

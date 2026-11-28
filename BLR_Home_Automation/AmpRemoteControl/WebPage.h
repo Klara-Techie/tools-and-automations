@@ -35,6 +35,19 @@ h1{font-size:clamp(25px,7vw,34px);letter-spacing:-.045em;margin:4px 0 5px}
 .hero{position:relative;overflow:hidden;padding:20px 18px 18px}.hero:before{content:"";position:absolute;width:260px;height:260px;border-radius:50%;right:-115px;top:-150px;background:#56c8f51a;pointer-events:none}
 .herohead{display:flex;justify-content:space-between;align-items:center;gap:10px;position:relative}
 .pill{border:1px solid var(--line);border-radius:999px;padding:7px 10px;font-size:10px;color:var(--muted);background:#091a2a}
+.decoder-sources{border:0;margin:0;padding:0;min-width:0}
+.decoder-sources legend{padding:0;margin-bottom:10px;font-size:10px;font-weight:750;letter-spacing:.1em;color:var(--muted);text-transform:uppercase}
+.decoder-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.decoder-option{display:flex;align-items:center;gap:9px;min-height:48px;padding:11px;border:1px solid var(--line);border-radius:13px;background:#091a2a;font-size:12px;font-weight:750;cursor:pointer}
+.decoder-option input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--blue)}
+.decoder-option.active{background:var(--blue-soft);border-color:var(--blue);color:var(--blue)}
+.decoder-sources:disabled .decoder-option{opacity:.45;cursor:not-allowed}
+.decoder-format{margin-top:15px;padding:16px;border:1px solid var(--line);border-radius:15px;background:#091a2a}
+.decoder-format-label{font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.decoder-format-value{margin-top:6px;font-size:clamp(18px,4.5vw,23px);font-weight:850;line-height:1.3;color:var(--muted);overflow-wrap:anywhere}
+.decoder-format.active{border-color:#62d6a580;background:linear-gradient(135deg,#62d6a520,#091a2a);box-shadow:0 0 20px #62d6a50d}
+.decoder-format.active .decoder-format-value{color:var(--good)}
+.decoder-format.conflict{border-color:var(--danger)}.decoder-format.conflict .decoder-format-value{color:var(--danger)}
 .volume-wrap{display:grid;place-items:center;padding:12px 0 10px;position:relative}
 .gauge{--accent:var(--blue);position:relative;width:min(56vw,210px);aspect-ratio:1;margin:0 auto;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .gauge .g-track,.gauge .g-fill,.g-knob{cursor:pointer}.gauge.dragging,.gauge.dragging *{cursor:grabbing}
@@ -109,6 +122,16 @@ details.advanced summary::-webkit-details-marker{display:none}details.advanced s
 <header class="topbar"><a class="brand" id="masterLink" href="/master" title="Open master dashboard (requires home Wi-Fi)" aria-label="Open master dashboard"><div class="brandmark" aria-hidden="true">A</div><div><div class="brandname">AUDIO / CONTROL</div><div class="brandmeta">NETWORK AV RECEIVER</div></div></a><div id="connection" class="connection">CONNECTING</div></header>
 <section class="section"><div class="eyebrow">Personal listening space</div><h1>Receiver control</h1><div class="sub">Precision control for your home theatre system.</div></section>
 <div id="warning" class="notice error" role="alert"></div>
+<section class="section" id="decoderSection"><div class="sectionhead"><h2>Audio decoder</h2><span>FT003</span></div><div class="card">
+<fieldset class="decoder-sources" id="decoderSource" disabled><legend>Source selection</legend><div class="decoder-options">
+<label class="decoder-option"><input type="radio" name="decoderSource" value="arc"><span>HDMI ARC</span></label>
+<label class="decoder-option"><input type="radio" name="decoderSource" value="optical"><span>OPTICAL</span></label>
+<label class="decoder-option"><input type="radio" name="decoderSource" value="coaxial"><span>COAXIAL</span></label>
+<label class="decoder-option"><input type="radio" name="decoderSource" value="aux"><span>AUX</span></label>
+</div></fieldset>
+<div class="decoder-format" id="decoderFormatPanel"><div class="decoder-format-label">Audio format</div><div class="decoder-format-value" id="decoderFormat" role="status" aria-live="polite">Format unavailable</div></div>
+<div class="notice" id="decoderStatus">Connecting to decoder control...</div>
+</div></section>
 <section class="section" id="volumeSection"><div class="card hero">
 <div class="herohead"><div class="eyebrow"></div><div class="head-actions"><div class="pill" id="rampStatus" aria-live="polite">CONNECTING</div><button id="mute" class="icon-btn" type="button" aria-label="Mute master" title="Mute master"></button></div></div>
 <div class="volume-wrap" id="masterGauge"></div>
@@ -265,9 +288,20 @@ function setChannels(s,indices,level){const n=Math.max(s.limit,volumeAttenuation
 function field(id,value){if(document.activeElement!==$(id))$(id).value=value}
 function button(id,on){$(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',String(on))}
 function channelMuteButton(id,on,masterMuted){button(id,on);$(id).classList.toggle('active',masterMuted||on);$(id).title=masterMuted?'Master mute is on; this button controls the channel mute setting.':$(id).getAttribute('aria-label')}
+function renderDecoder(settings){
+ const available=!!(settings&&settings.available);
+ $('decoderSource').disabled=!available;
+ document.querySelectorAll('input[name="decoderSource"]').forEach(input=>{input.checked=available&&input.value===settings.source;input.parentElement.classList.toggle('active',input.checked)});
+ const formats={dolby:'Dolby Digital (AC3)',dts:'DTS',pcm:'PCM / Pro Logic II',none:'No format LED active',unknown:'Detecting format...',conflict:'Multiple format LEDs active',unavailable:'Format unavailable'};
+ $('decoderFormat').textContent=available?(formats[settings.format]||'Format unknown'):'Format unavailable';
+ $('decoderFormatPanel').classList.toggle('active',available&&['dolby','dts','pcm'].includes(settings.format));
+ $('decoderFormatPanel').classList.toggle('conflict',available&&settings.format==='conflict');
+ $('decoderStatus').textContent=!available?'Decoder control unavailable':settings.settling?'Source settling; master remains muted.':'';
+}
 function render(data){snapshot=data;const s=data.state;
  if(data.masterUrl)$('masterLink').href=data.masterUrl;
  renderLights(data.knobLights);
+ renderDecoder(data.decoder);
  $('connection').textContent='ESP32 CONNECTED';$('connection').className='connection status';
  $('warning').textContent=data.warning;
  $('homeStatus').textContent=(data.homeStatus||'Home Wi-Fi status unavailable')+(data.homeAddress?' · '+data.homeAddress:'');
@@ -299,12 +333,14 @@ async function get(){const r=await request('/api/state');if(!r.ok)throw Error('C
 function accept(data){
  if(offline||(bootToken&&data.token!==bootToken)){if(!reloading){reloading=true;$('connection').textContent='RECONNECTED · RELOADING';location.reload()}throw Error('Reconnected; reloading page')}
  bootToken=data.token;return data}
-async function refresh(){if(busy||polling)return;polling=true;try{const data=await get();if(!busy&&(!snapshot||data.revision>=snapshot.revision))render(data);nextPoll=Date.now()+(data.ramping?400:2000)}catch(e){if(reloading)return;$('connection').textContent='ESP32 OFFLINE';$('connection').className='connection offline';renderLights(null);nextPoll=Date.now()+2000}finally{polling=false}}
+async function refresh(){if(busy||polling)return;polling=true;try{const data=await get();if(!busy&&(!snapshot||data.revision>=snapshot.revision))render(data);nextPoll=Date.now()+pollDelay(data)}catch(e){if(reloading)return;$('connection').textContent='ESP32 OFFLINE';$('connection').className='connection offline';renderLights(null);renderDecoder(null);nextPoll=Date.now()+2000}finally{polling=false}}
+function pollDelay(data){return data&&(data.ramping||data.decoder&&data.decoder.settling)?400:2000}
 function enqueue(build,key='',priority=false,onSuccess=null){if(key)queue=queue.filter(job=>job.key!==key);const job={build,key,priority,onSuccess};if(priority){const i=queue.findIndex(item=>!item.priority);if(i<0)queue.push(job);else queue.splice(i,0,job)}else queue.push(job);drain()}
 function change(edit,key='',priority=false){enqueue(current=>{edit(current.state);return {path:'/api/state',body:{revision:current.revision,state:current.state}}},key,priority)}
 function post(job,current){const jobRequest=job.build(current);return request(jobRequest.path,{method:'POST',headers:{'Content-Type':'application/json','X-Receiver-Token':current.token},body:JSON.stringify(jobRequest.body)})}
 // One round trip per change: build from the last snapshot; the receiver answers with the new state.
-async function drain(){if(busy)return;busy=true;while(queue.length){const job=queue.shift();try{let r=await post(job,snapshot?JSON.parse(JSON.stringify(snapshot)):await get());if(r.status===409)r=await post(job,await get());if(!r.ok)throw Error(await r.text());if(job.onSuccess)job.onSuccess();render((r.headers.get('Content-Type')||'').includes('json')?accept(await r.json()):await get())}catch(e){$('warning').textContent=e.message;try{render(await get());$('warning').textContent=e.message}catch(_){}}}busy=false;nextPoll=Date.now()+(snapshot&&snapshot.ramping?400:2000)}
+async function drain(){if(busy)return;busy=true;while(queue.length){const job=queue.shift();try{let r=await post(job,snapshot?JSON.parse(JSON.stringify(snapshot)):await get());if(r.status===409)r=await post(job,await get());if(!r.ok)throw Error(await r.text());if(job.onSuccess)job.onSuccess();render((r.headers.get('Content-Type')||'').includes('json')?accept(await r.json()):await get())}catch(e){$('warning').textContent=e.message;try{render(await get());$('warning').textContent=e.message}catch(_){}}}busy=false;nextPoll=Date.now()+pollDelay(snapshot)}
+$('decoderSource').onchange=e=>{if(!e.target.matches('input[name="decoderSource"]:checked'))return;const source=e.target.value;enqueue(current=>({path:'/api/decoder',body:{revision:current.revision,source}}),'decoder')};
 ['inputGain','step','rampMs'].forEach(k=>$(k).onchange=e=>{const n=Number(e.target.value);change(s=>s[k]=n)});
 ['bass','treble'].forEach(k=>{$(k).onchange=e=>{const n=toneDb(Number(e.target.value));change(s=>s[k]=n)};$(k+'Down').onclick=()=>change(s=>s[k]=toneDb(clamp(toneLevel(s[k])-1,0,14)));$(k+'Up').onclick=()=>change(s=>s[k]=toneDb(clamp(toneLevel(s[k])+1,0,14)))});
 function setLimit(s,level){const n=volumeAttenuation(clamp(level,0,60));s.limit=n;s.master=Math.max(s.master,n);s.startup=Math.max(s.startup,n)}
