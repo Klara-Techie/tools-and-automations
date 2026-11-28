@@ -37,6 +37,9 @@ void AudioControl::selectMultichannelInput(AudioState &state) {
 }
 
 namespace {
+const uint8_t kFineRampAttenuation = 40;
+const uint8_t kCoarseRampStep = 3;
+
 bool supportedRoute(const AudioState &state) {
   return state.hardware.leftRightMulti && state.hardware.surroundMulti &&
          !state.hardware.recEnabled;
@@ -105,12 +108,14 @@ bool AudioControl::apply(const AudioState &state) {
     }
   }
 
+  const bool wasRamping = isRamping();
   fr6311::Settings next = target;
   for (unsigned i = 0; i < 6; ++i) {
     if (!target.channels[i].muted && safety.channels[i].muted) {
       next.channels[i].attenuation = 99;
       resetRampTimer = true;
-    } else {
+    } else if (safety.channels[i].attenuation > target.channels[i].attenuation) {
+      // Only volume increases ramp; decreases are applied immediately below.
       next.channels[i].attenuation = safety.channels[i].attenuation;
     }
   }
@@ -125,7 +130,7 @@ bool AudioControl::apply(const AudioState &state) {
   sendFrames(nextFrames);
   transmitted_ = next;
   state_ = state;
-  if (resetRampTimer) lastRampStepAt_ = millis();
+  if (resetRampTimer || (!wasRamping && isRamping())) lastRampStepAt_ = millis();
   return true;
 }
 
@@ -151,10 +156,18 @@ bool AudioControl::tick() {
   for (unsigned i = 0; i < 6; ++i) {
     fr6311::Channel &channel = next.channels[i];
     if (channel.muted) continue;
-    if (channel.attenuation < target.channels[i].attenuation) {
-      ++channel.attenuation;
-    } else if (channel.attenuation > target.channels[i].attenuation) {
-      --channel.attenuation;
+    const uint8_t goal = target.channels[i].attenuation;
+    if (channel.attenuation < goal) {
+      channel.attenuation = goal;
+    } else if (channel.attenuation > goal) {
+      // Coarse 3 dB steps in the quiet range match the UI curve; 1 dB steps above level 20.
+      const uint8_t fineFrom = goal > kFineRampAttenuation ? goal : kFineRampAttenuation;
+      if (channel.attenuation > fineFrom) {
+        channel.attenuation = channel.attenuation - fineFrom > kCoarseRampStep ?
+            channel.attenuation - kCoarseRampStep : fineFrom;
+      } else {
+        --channel.attenuation;
+      }
     }
   }
   uint32_t frames[4];

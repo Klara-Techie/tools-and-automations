@@ -13,6 +13,8 @@ audio path have been verified with suitable equipment.
 2. Set `HOME_SSID` and `HOME_PASSWORD` in `config.h` to the home router
    credentials, matching the master. Open `AmpRemoteControl.ino` from this
    folder, select the actual ESP32 board and port, then compile and upload.
+   The page is served from the gzip-compressed `WebPageGz.h`; after editing
+   `WebPage.h`, run `python tools\build_webpage.py` before compiling.
 3. Check the [FR6311 wiring](#fr6311-control-wiring) and verify the complete
    analog circuit and supply against the datasheet before applying power.
 4. The receiver connects to home Wi-Fi automatically. On the same network,
@@ -95,7 +97,8 @@ node's settings do not automatically configure the receiver.
 The interface uses a 0-60 volume scale across the chip's -99 to 0 dB
 attenuation range. Levels 20-60 use exact 1 dB steps (-40 to 0 dB), the
 normal listening range; levels 0-20 use 3 dB steps down to -99 dB. Level 0
-is the lowest level, not mute. Hardware ramping uses 1 dB steps. Saved
+is the lowest level, not mute. Volume increases ramp in 3 dB steps below
+level 20 and 1 dB steps above it. Saved
 settings store attenuation, so updating the firmware keeps the same loudness
 but can show a different level number. Bass and treble use a 0-14 scale where 7 is
 flat, each step corresponds to 2 dB, and the endpoints are -14 and +14 dB.
@@ -126,9 +129,10 @@ decoding/conversion to six analog channels; the FR6311 cannot decode those
 signals.
 
 The sketch initializes all four formats muted, then ramps up if the saved
-state was unmuted. It remembers settings in ESP32 NVS and attempts to save each
-accepted change immediately; save errors are displayed and retried. A power
-loss during a failed or interrupted flash write can still lose the latest
+state was unmuted. It remembers settings in ESP32 NVS, saving once changes
+have stopped for 2 seconds so dragging a control does not write flash on every
+step; save errors are displayed and retried. A power loss within those 2
+seconds, or during a failed or interrupted flash write, can lose the latest
 change. If last-volume restore is disabled, the configured startup volume is
 used instead of the previous master level. The saved mute state is restored in
 either case. Maximum volume limits attenuation only, not the separate input
@@ -149,7 +153,8 @@ possible, followed by a ramp; attenuation cannot exceed the chip's 99 dB
 limit. Up to 16 presets can be stored. Presets are software snapshots, not
 FR6311 DSP effects.
 
-Volume changes ramp in 1 dB steps. The interval is configurable from 5 to
+Volume increases ramp: 3 dB per step while quieter than -40 dB (below level
+20), then 1 dB per step. Volume decreases are applied immediately. The interval is configurable from 5 to
 1000 ms per step (default 20 ms) in the advanced volume settings, and is
 saved with the configuration. Existing saved settings and backups without an
 interval use the default. A new target replaces the previous target; mute and

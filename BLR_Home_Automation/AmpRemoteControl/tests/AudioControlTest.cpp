@@ -89,30 +89,30 @@ int main() {
   advance(audio, 1);
   assert(writes.size() == 3);
   for (unsigned i = 0; i < 6; ++i) {
-    assert(audio.transmitted().channels[i].attenuation == 98);
+    assert(audio.transmitted().channels[i].attenuation == 97);
   }
+  assert(!audio.isRamping());
 
-  // A new target reverses the existing ramp instead of starting another one.
+  // Lowering the volume is applied immediately without a ramp.
   writes.clear();
   state.masterAttenuation = 99;
   assert(audio.apply(state));
-  assert(writes.empty());
-  advance(audio, 20);
+  assert(writes.size() == 3);
   assert(audio.transmitted().channels[0].attenuation == 99);
   assert(!audio.isRamping());
   writes.clear();
   advance(audio, 20);
   assert(writes.empty());
 
-  // A new interval takes effect without skipping 1 dB steps.
+  // A new ramp waits one full interval before its first step.
   state.masterAttenuation = 97;
   state.rampIntervalMs = 40;
   assert(audio.apply(state));
   writes.clear();
-  advance(audio, 19);
+  advance(audio, 39);
   assert(writes.empty());
   advance(audio, 1);
-  assert(audio.transmitted().channels[0].attenuation == 98);
+  assert(audio.transmitted().channels[0].attenuation == 97);
 
   // A tightened volume limit is enforced immediately, before any ramp.
   writes.clear();
@@ -185,12 +185,6 @@ int main() {
   state.masterMuted = false;
   assert(trimmed.apply(state));
   advance(trimmed, 5);
-  advance(trimmed, 5);
-  assert(trimmed.transmitted().channels[0].attenuation == 97);
-  assert(trimmed.transmitted().channels[1].attenuation == 98);
-  assert(trimmed.transmitted().channels[2].attenuation == 97);
-  assert(trimmed.isRamping());
-  advance(trimmed, 5);
   assert(trimmed.transmitted().channels[0].attenuation == 97);
   assert(trimmed.transmitted().channels[1].attenuation == 98);
   assert(trimmed.transmitted().channels[2].attenuation == 96);
@@ -207,7 +201,26 @@ int main() {
   assert(field(writes[0], 0, 3) == 0);
   assert(field(writes[1], 0, 3) == 1);
   advance(trimmed, 5);
-  assert(trimmed.transmitted().channels[0].attenuation == 98);
+  assert(trimmed.transmitted().channels[0].attenuation == 97);
+
+  // Quiet range ramps in 3 dB steps, then 1 dB steps from -40 dB.
+  state.masterAttenuation = 38;
+  state.startupAttenuation = 38;
+  assert(trimmed.apply(state));
+  assert(trimmed.transmitted().channels[0].attenuation == 97);
+  advance(trimmed, 5);
+  assert(trimmed.transmitted().channels[0].attenuation == 94);
+  for (unsigned i = 0; i < 17; ++i) advance(trimmed, 5);
+  assert(trimmed.transmitted().channels[0].attenuation == 43);
+  advance(trimmed, 5);
+  assert(trimmed.transmitted().channels[0].attenuation == 40);
+  advance(trimmed, 5);
+  assert(trimmed.transmitted().channels[0].attenuation == 39);
+  advance(trimmed, 5);
+  assert(trimmed.transmitted().channels[0].attenuation == 38);
+  advance(trimmed, 5);
+  assert(trimmed.transmitted().channels[2].attenuation == 37);
+  assert(!trimmed.isRamping());
 
   // Unsigned elapsed time remains correct when millis() wraps.
   nowMs = UINT32_MAX - 10;
@@ -219,7 +232,7 @@ int main() {
   advance(wrapping, 19);
   assert(wrapping.transmitted().channels[0].attenuation == 99);
   advance(wrapping, 1);
-  assert(wrapping.transmitted().channels[0].attenuation == 98);
+  assert(wrapping.transmitted().channels[0].attenuation == 97);
 
   std::cout << "Audio control tests passed\n";
 }

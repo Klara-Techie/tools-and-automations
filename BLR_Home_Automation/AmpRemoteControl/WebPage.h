@@ -269,7 +269,7 @@ function render(data){snapshot=data;const s=data.state;
  if(data.masterUrl)$('masterLink').href=data.masterUrl;
  renderLights(data.knobLights);
  $('connection').textContent='ESP32 CONNECTED';$('connection').className='connection status';
- $('warning').textContent=data.warning+(data.pendingSave?' Settings save pending.':'');
+ $('warning').textContent=data.warning;
  $('homeStatus').textContent=(data.homeStatus||'Home Wi-Fi status unavailable')+(data.homeAddress?' · '+data.homeAddress:'');
  const namesList=data.presets||[];
  if(JSON.stringify(Array.from($('preset').options,option=>option.value))!==JSON.stringify(['',...namesList])){
@@ -295,13 +295,16 @@ async function request(path,options={}){const ctrl=new AbortController(),timer=s
  try{return await fetch(path,{...options,cache:'no-store',signal:ctrl.signal})}
  catch(e){offline=true;throw Error('Receiver not reachable')}
  finally{clearTimeout(timer)}}
-async function get(){const r=await request('/api/state');if(!r.ok)throw Error('Connection failed');const data=await r.json();
+async function get(){const r=await request('/api/state');if(!r.ok)throw Error('Connection failed');return accept(await r.json())}
+function accept(data){
  if(offline||(bootToken&&data.token!==bootToken)){if(!reloading){reloading=true;$('connection').textContent='RECONNECTED · RELOADING';location.reload()}throw Error('Reconnected; reloading page')}
  bootToken=data.token;return data}
-async function refresh(){if(busy||polling)return;polling=true;try{const data=await get();if(!busy&&(!snapshot||data.revision>=snapshot.revision))render(data);nextPoll=Date.now()+(data.ramping?250:2000)}catch(e){if(reloading)return;$('connection').textContent='ESP32 OFFLINE';$('connection').className='connection offline';renderLights(null);nextPoll=Date.now()+2000}finally{polling=false}}
+async function refresh(){if(busy||polling)return;polling=true;try{const data=await get();if(!busy&&(!snapshot||data.revision>=snapshot.revision))render(data);nextPoll=Date.now()+(data.ramping?400:2000)}catch(e){if(reloading)return;$('connection').textContent='ESP32 OFFLINE';$('connection').className='connection offline';renderLights(null);nextPoll=Date.now()+2000}finally{polling=false}}
 function enqueue(build,key='',priority=false,onSuccess=null){if(key)queue=queue.filter(job=>job.key!==key);const job={build,key,priority,onSuccess};if(priority){const i=queue.findIndex(item=>!item.priority);if(i<0)queue.push(job);else queue.splice(i,0,job)}else queue.push(job);drain()}
 function change(edit,key='',priority=false){enqueue(current=>{edit(current.state);return {path:'/api/state',body:{revision:current.revision,state:current.state}}},key,priority)}
-async function drain(){if(busy)return;busy=true;while(queue.length){const job=queue.shift();try{const current=await get(),jobRequest=job.build(current);const r=await request(jobRequest.path,{method:'POST',headers:{'Content-Type':'application/json','X-Receiver-Token':current.token},body:JSON.stringify(jobRequest.body)});if(!r.ok)throw Error(await r.text());if(job.onSuccess)job.onSuccess();render(await get())}catch(e){$('warning').textContent=e.message;try{render(await get());$('warning').textContent=e.message}catch(_){}}}busy=false;nextPoll=0}
+function post(job,current){const jobRequest=job.build(current);return request(jobRequest.path,{method:'POST',headers:{'Content-Type':'application/json','X-Receiver-Token':current.token},body:JSON.stringify(jobRequest.body)})}
+// One round trip per change: build from the last snapshot; the receiver answers with the new state.
+async function drain(){if(busy)return;busy=true;while(queue.length){const job=queue.shift();try{let r=await post(job,snapshot?JSON.parse(JSON.stringify(snapshot)):await get());if(r.status===409)r=await post(job,await get());if(!r.ok)throw Error(await r.text());if(job.onSuccess)job.onSuccess();render((r.headers.get('Content-Type')||'').includes('json')?accept(await r.json()):await get())}catch(e){$('warning').textContent=e.message;try{render(await get());$('warning').textContent=e.message}catch(_){}}}busy=false;nextPoll=Date.now()+(snapshot&&snapshot.ramping?400:2000)}
 ['inputGain','step','rampMs'].forEach(k=>$(k).onchange=e=>{const n=Number(e.target.value);change(s=>s[k]=n)});
 ['bass','treble'].forEach(k=>{$(k).onchange=e=>{const n=toneDb(Number(e.target.value));change(s=>s[k]=n)};$(k+'Down').onclick=()=>change(s=>s[k]=toneDb(clamp(toneLevel(s[k])-1,0,14)));$(k+'Up').onclick=()=>change(s=>s[k]=toneDb(clamp(toneLevel(s[k])+1,0,14)))});
 function setLimit(s,level){const n=volumeAttenuation(clamp(level,0,60));s.limit=n;s.master=Math.max(s.master,n);s.startup=Math.max(s.startup,n)}

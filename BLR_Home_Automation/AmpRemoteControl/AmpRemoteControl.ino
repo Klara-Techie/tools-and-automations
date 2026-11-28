@@ -12,7 +12,7 @@
 #include "KnobLights.h"
 #include "PresetManager.h"
 #include "StateJson.h"
-#include "WebPage.h"
+#include "WebPageGz.h"
 
 AudioControl audio;
 HomeNetwork homeNetwork;
@@ -73,11 +73,7 @@ bool authorized() {
   return validHost() && server.header("X-Receiver-Token") == token;
 }
 
-void handleState() {
-  if (!validHost()) {
-    reply(403, "text/plain", "Invalid host");
-    return;
-  }
+bool buildState(String &body) {
   DynamicJsonDocument doc(8192);
   doc["revision"] = revision;
   doc["token"] = token;
@@ -112,13 +108,28 @@ void handleState() {
     item["attenuation"] = channel.attenuation;
     item["muted"] = channel.muted;
   }
-  if (doc.overflowed()) {
+  if (doc.overflowed()) return false;
+  body.reserve(measureJson(doc) + 1);
+  serializeJson(doc, body);
+  return true;
+}
+
+// Mutating requests reply with the new state so the page needs no follow-up GET.
+void sendState() {
+  String body;
+  if (!buildState(body)) {
     reply(500, "text/plain", "State response exceeds available memory");
     return;
   }
-  String body;
-  serializeJson(doc, body);
   reply(200, "application/json", body);
+}
+
+void handleState() {
+  if (!validHost()) {
+    reply(403, "text/plain", "Invalid host");
+    return;
+  }
+  sendState();
 }
 
 void handleKnobLights() {
@@ -209,12 +220,12 @@ void logAudioChanges(const AudioState &previous, const AudioState &next) {
   }
 }
 
-bool persistAudioChange() {
+// Saving is debounced: saveIfDue() writes NVS once changes stop for 2 s,
+// so dragging a control does not block on a flash write per step.
+void markAudioChanged() {
   ++revision;
   dirty = true;
-  changedAt = millis() - 2000;
-  saveIfDue();
-  return !dirty;
+  changedAt = millis();
 }
 
 void handleUpdate() {
@@ -253,11 +264,8 @@ void handleUpdate() {
     return;
   }
   logAudioChanges(previous, next);
-  if (!persistAudioChange()) {
-    reply(500, "text/plain", "Target accepted, but saving failed; retrying");
-    return;
-  }
-  reply(200, "text/plain", "Target accepted and saved");
+  markAudioChanged();
+  sendState();
 }
 
 void handlePreset() {
@@ -286,11 +294,8 @@ void handlePreset() {
     if (!audio.apply(next)) { reply(500, "text/plain", "Audio command rejected"); return; }
     Serial.println("[INFO] Preset action: apply");
     logAudioChanges(previous, next);
-    if (!persistAudioChange()) {
-      reply(500, "text/plain", "Preset applied, but saving settings failed; retrying");
-      return;
-    }
-    reply(200, "text/plain", "Preset applied and saved");
+    markAudioChanged();
+    sendState();
     return;
   }
 
@@ -399,7 +404,9 @@ void setup() {
     }
     server.sendHeader("Cache-Control", "no-store");
     server.sendHeader("X-Frame-Options", "DENY");
-    server.send_P(200, "text/html; charset=utf-8", kWebPage);
+    server.sendHeader("Content-Encoding", "gzip");
+    server.send_P(200, "text/html; charset=utf-8",
+                  reinterpret_cast<const char *>(kWebPageGz), kWebPageGzLength);
   });
   server.on("/master", HTTP_GET, []() {
     if (!validHost()) {
