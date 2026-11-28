@@ -4,7 +4,6 @@
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_system.h>
-#include <HomeOta.h>
 
 #include "config.h"
 #include "AudioControl.h"
@@ -18,7 +17,6 @@ AudioControl audio;
 HomeNetwork homeNetwork;
 PresetManager presets;
 KnobLights knobLights;
-HomeOta ota;
 Preferences storage;
 WebServer server(80);
 String token;
@@ -431,13 +429,6 @@ void setup() {
   server.begin();
   Serial.println("[INFO] Receiver web server started on port 80");
   homeNetwork.begin();
-  ota.configure("home-amp-remote", OTA_PASSWORD, []() {
-    knobLights.off();
-    AudioState muted = audio.state();
-    muted.masterMuted = true;
-    if (audio.apply(muted)) ++revision;
-    else Serial.println("ERROR: OTA mute command failed; disconnect amplifier.");
-  });
   if (!initial.masterMuted && !audio.apply(initial)) {
     audioFault = true;
     audioWarning = "Unable to restore sound; receiver remains muted. Restart required.";
@@ -460,7 +451,6 @@ void loop() {
     Serial.println();
   }
   knobLights.tick();
-  ota.tick(WiFi.status() == WL_CONNECTED ? WiFi.localIP() : WiFi.softAPIP());
   if (!audioFault && !audio.tick()) {
     audioFault = true;
     AudioState safe = audio.state();

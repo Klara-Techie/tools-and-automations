@@ -15,6 +15,7 @@ audio path have been verified with suitable equipment.
    folder, select the actual ESP32 board and port, then compile and upload.
    The page is served from the gzip-compressed `WebPageGz.h`; after editing
    `WebPage.h`, run `python tools\build_webpage.py` before compiling.
+   Receiver firmware updates require USB; OTA is not enabled on this board.
 3. Check the [FR6311 wiring](#fr6311-control-wiring) and verify the complete
    analog circuit and supply against the datasheet before applying power.
 4. The receiver connects to home Wi-Fi automatically. On the same network,
@@ -52,8 +53,8 @@ Home Wi-Fi credentials come from the uploaded `config.h`. Backups restore muted.
 
 The receiver page also controls the two decorative WS2812B knob rings. They
 start off and their settings are held in RAM only; see the home automation
-README for pinout, patterns, supply and wiring. Configure an OTA password in
-`config.h`; OTA turns off the rings and requests mute before an update.
+README for pinout, patterns, supply and wiring. Disconnect the amplifier before
+updating the receiver over USB; there is no OTA mute callback.
 
 Home Wi-Fi credentials are compiled into the firmware from `config.h`; keep
 them private and do not commit them. Previously saved home Wi-Fi credentials

@@ -39,9 +39,10 @@ The receiver has its own web interface and controls the FR6311 directly, not by 
    room and bathroom files. Set the receiver's home Wi-Fi credentials in its
    own `config.h`, as described in [its README](AmpRemoteControl/README.md). Set a
    dashboard username and password in the master. Set an `OTA_PASSWORD` of at
-   least eight characters on each board; the current configs use `NODE_PASSWORD`
+   least eight characters on the master, room and bathroom boards; the current configs use `NODE_PASSWORD`
    for OTA, but separate strong passwords are recommended. Keep private configs
-   out of source control.
+   out of source control. The receiver uses USB-only firmware updates and does
+   not require an OTA password.
 5. The current configurations use master `192.168.31.200`, gateway
    `192.168.31.1`, and subnet `255.255.255.0`. Confirm the
    gateway and reserve the master address outside the router's DHCP pool; it
@@ -256,12 +257,12 @@ feedback.
 ## Arduino IDE OTA updates
 
 1. Install the current `HomeNodeNetwork` library as described above, then
-   upload the OTA-enabled sketch **once by USB to each board**. Ensure each
+   upload the OTA-enabled sketch **once by USB to the master, room and bathroom boards**. Ensure each
    board connects to the network. The ESP32 partition scheme must have an OTA
    app slot large enough for the new firmware; the ESP8266 also needs enough
    flash space for its running and new images.
 2. Connect the computer to `Home-Automation` for room and bathroom updates.
-   Connect to home Wi-Fi or the receiver hotspot for receiver updates. The master can
+   The receiver requires USB for firmware updates. The master can
    also be updated from home Wi-Fi, but node OTA/mDNS is not forwarded between
    the two networks. In Arduino
    IDE select the correct board type and sketch, then select its network port
@@ -272,7 +273,6 @@ feedback.
    | Master | `home-master` |
    | Room | `home-room` |
    | Bathroom | `home-bathroom` |
-   | Amplifier remote | `home-amp-remote` |
 
 3. Upload and enter that board's `OTA_PASSWORD` when prompted. The board
    restarts on success. Updating a password requires the currently installed
@@ -294,9 +294,8 @@ the same for its three local entertainment relays. Its update does not turn
 off remote node outputs or their independent timers. Do not rely
 on this software behavior for electrical safety: switch off and isolate
 hazardous loads before updating or testing.
-The receiver clears its knob LEDs and requests audio mute when an OTA transfer
-starts. This is not a hardware safety interlock; disconnect the amplifier for
-safety-critical work.
+The receiver has no OTA service or update-time mute callback. Disconnect the
+amplifier before updating the receiver over USB.
 
 The entertainment section provides individual OFF timers for the TV,
 amplifier, LED strip and Socket (the wall board's Socket 1). The shared power
@@ -411,6 +410,6 @@ brightness ceiling as electrical overcurrent protection.
 Replace the installed `HomeNodeNetwork` library with the current copy and
 install Adafruit NeoPixel. After uploading the master and receiver sketches,
 bench-test the LED chain on a protected low-voltage supply: check all patterns,
-matching rings, colour/brightness limits, reset, Wi-Fi recovery and OTA
-off behaviour before fitting it.
+matching rings, colour/brightness limits, reset and Wi-Fi recovery before
+fitting it. Also check the master's OTA off behaviour; the receiver has no OTA.
 
