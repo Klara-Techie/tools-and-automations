@@ -58,8 +58,8 @@ class DecoderControl {
 
   void select(Source source) {
     source_ = source;
-    const bool aHigh = source == Source::Coaxial || source == Source::Aux;
-    const bool bHigh = source == Source::Optical || source == Source::Aux;
+    const bool aHigh = source == Source::Optical || source == Source::Aux;
+    const bool bHigh = source == Source::Coaxial || source == Source::Aux;
     digitalWrite(kDecoderAPin, aHigh ? HIGH : LOW);
     digitalWrite(kDecoderBPin, bHigh ? HIGH : LOW);
     startedAt_ = millis();
@@ -73,9 +73,9 @@ class DecoderControl {
     const uint32_t now = millis();
     if (now - sampledAt_ < 20) return;
     sampledAt_ = now;
-    const uint8_t mask = (digitalRead(kDecoderDolbyPin) == LOW ? 1 : 0) |
-                         (digitalRead(kDecoderDtsPin) == LOW ? 2 : 0) |
-                         (digitalRead(kDecoderPcmPin) == LOW ? 4 : 0);
+    const uint8_t mask = (digitalRead(kDecoderDolbyPin) == HIGH ? 1 : 0) |
+                         (digitalRead(kDecoderDtsPin) == HIGH ? 2 : 0) |
+                         (digitalRead(kDecoderPcmPin) == HIGH ? 4 : 0);
     if (mask != candidate_) {
       candidate_ = mask;
       candidateAt_ = now;

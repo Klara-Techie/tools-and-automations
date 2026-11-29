@@ -245,8 +245,8 @@ Truth table at the decoder inputs, and the matching ESP32 outputs:
 | Source | Decoder A | Decoder B | GPIO25 (A) | GPIO26 (B) |
 | --- | --- | --- | --- | --- |
 | HDMI ARC | LOW | LOW | LOW | LOW |
-| OPTICAL | LOW | HIGH | LOW | HIGH |
-| COAXIAL | HIGH | LOW | HIGH | LOW |
+| OPTICAL | HIGH | LOW | HIGH | LOW |
+| COAXIAL | LOW | HIGH | LOW | HIGH |
 | AUX | HIGH | HIGH | HIGH | HIGH |
 
 ### LED sensing lines (GPIO32 DOLBY/DD, GPIO33 DTS, GPIO34 PCM)
@@ -258,10 +258,10 @@ Decoder PCM LED line ──────── GPIO34 ──┘
 Decoder GND ───────────────── ESP32 GND
 ```
 
-- The firmware assumes each LED line is **LOW when its format LED is lit** and
-  HIGH when off, with the 10 kOhm resistor as the pull-up. Confirm this with a
-  meter before connecting. If a line is HIGH when lit, invert its test in
-  `DecoderControl::tick()` in `DecoderControl.h`.
+- The firmware assumes each LED line is **HIGH when its format LED is lit** and
+  LOW when off. This was confirmed on the bench: the lit line measures about
+  3.2 V. Confirm the off level with a meter as well. If the line reads HIGH
+  when off, the polarity is wrong for that line.
 - Confirm that the lit level is 3.3 V or lower. Also confirm that the line
   never exceeds 3.3 V, since the pull-up rail is 3.3 V.
 - The LED pads must not be connected to 3.3 V without the pull-up resistor.
