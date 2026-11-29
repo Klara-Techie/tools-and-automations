@@ -309,7 +309,7 @@ its source; reselect a different source and then the desired source if necessary
 
 LEDs are sampled every 20 ms and accepted after 120 ms of stable input.
 Format is hidden during the 1-second source settling window. No active LEDs
-shows "No format LED active", not "No signal": silence, an unpowered decoder
+shows "No signal". This does not confirm an input signal: silence, an unpowered decoder
 and disconnected sensors cannot be distinguished this way. Multiple active
 LEDs show a conflict rather than falsely selecting a format. The existing
 state polling updates the display approximately every 2 seconds (400 ms while

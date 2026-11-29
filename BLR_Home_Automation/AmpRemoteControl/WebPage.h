@@ -292,7 +292,7 @@ function renderDecoder(settings){
  const available=!!(settings&&settings.available);
  $('decoderSource').disabled=!available;
  document.querySelectorAll('input[name="decoderSource"]').forEach(input=>{input.checked=available&&input.value===settings.source;input.parentElement.classList.toggle('active',input.checked)});
- const formats={dolby:'Dolby Digital (AC3)',dts:'DTS',pcm:'PCM / Pro Logic II',none:'No format LED active',unknown:'Detecting format...',conflict:'Multiple format LEDs active',unavailable:'Format unavailable'};
+ const formats={dolby:'Dolby Digital (AC3)',dts:'DTS',pcm:'PCM / Pro Logic II',none:'No signal',unknown:'Detecting format...',conflict:'Multiple format LEDs active',unavailable:'Format unavailable'};
  $('decoderFormat').textContent=available?(formats[settings.format]||'Format unknown'):'Format unavailable';
  $('decoderFormatPanel').classList.toggle('active',available&&['dolby','dts','pcm'].includes(settings.format));
  $('decoderFormatPanel').classList.toggle('conflict',available&&settings.format==='conflict');
