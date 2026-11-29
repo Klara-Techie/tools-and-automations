@@ -43,16 +43,17 @@ The receiver has its own web interface and controls the FR6311 directly, not by 
    for OTA, but separate strong passwords are recommended. Keep private configs
    out of source control. The receiver uses USB-only firmware updates and does
    not require an OTA password.
-5. The current configurations use master `192.168.31.200`, gateway
-   `192.168.31.1`, and subnet `255.255.255.0`. Confirm the
-   gateway and reserve the master address outside the router's DHCP pool; it
-   must not be assigned to another device. When moving from Jio to ACT, check
-   the new router's actual gateway/subnet and update only the master's
-   `MASTER_IP`, `ROUTER_GATEWAY` and `ROUTER_SUBNET` if needed, and keep the
-   receiver's `MASTER_IP` equal to the master's address. Ensure the router
+5. The current configurations use home SSID `Black Pearl`, master
+   `192.168.0.200`, gateway `192.168.0.1`, and subnet `255.255.255.0`.
+   Confirm that the master and receiver addresses are unused and reserve them
+   or exclude them from the router's DHCP pool. The reported `192.168.0.104`
+   is the computer's address, not the master's. If the router network changes,
+   update the master's `MASTER_IP`, `ROUTER_GATEWAY` and `ROUTER_SUBNET` as
+   needed, and keep the receiver's `MASTER_IP` equal to the master's address.
+   Ensure the router
    network does not overlap `192.168.4.0/24`, which the master hotspot uses,
    or `192.168.5.0/24`, which the receiver recovery hotspot uses. Reserve
-   `192.168.31.201` for the receiver and keep `RECEIVER_IP` synchronized in
+   `192.168.0.201` for the receiver and keep `RECEIVER_IP` synchronized in
    the master and receiver configurations.
    Router client isolation can prevent access to the master or receiver. It
    does not carry room and bathroom node-to-master communication. Those nodes use the
@@ -64,7 +65,7 @@ The receiver has its own web interface and controls the FR6311 directly, not by 
    assume active-low inputs. A GPIO value of `-1` disables that channel.
    Serial Monitor runs at 115200 baud.
 7. Compile and upload each board. Open
-   `http://192.168.31.200/` from a phone on the router Wi-Fi and sign in with
+   `http://192.168.0.200/` from a phone on the router Wi-Fi and sign in with
    the master dashboard credentials.
 
 ## Wiring and default pinouts
@@ -141,8 +142,8 @@ No router changes, port forwarding, bridging or Internet connection are needed
 for room and bathroom commands. The master forwards authenticated commands
 using those nodes' hotspot addresses.
 
-* Phone on home Wi-Fi: open `http://192.168.31.200/` (or the configured master IP).
-  Choose **AVR control** in the Amplifier tile to open `http://192.168.31.201/`.
+* Phone on home Wi-Fi: open `http://192.168.0.200/` (or the configured master IP).
+  Choose **AVR control** in the Amplifier tile to open `http://192.168.0.201/`.
   Select the top-left receiver icon on the receiver page to return.
   AVR control stays disabled until the amplifier relay is on and the master
   receives a successful health response from the receiver over home Wi-Fi.
@@ -191,7 +192,7 @@ also prints the full destination URL and HTTP-client error text.
   response bytes from their loop, allowing incoming commands, LEDs, timers and
   OTA to keep running while the master is busy. TCP connection/request writes
   can still briefly block; the response deadline is five seconds.
-* A PC VPN may route `192.168.31.x` away from Wi-Fi even while the PC is joined
+* A PC VPN may route `192.168.0.x` away from Wi-Fi even while the PC is joined
   to the router. A browser/PC timeout alone does not prove the ESP32 is down;
   compare with a phone on that Wi-Fi with mobile data disabled.
 
@@ -221,7 +222,7 @@ the firmware. For example, create a shortcut named **Turn on the TV**:
    literal words.
 3. Add **Base64 Encode**, using the text from the previous action as input.
 4. Add **Get Contents of URL** and configure:
-   * URL: `http://192.168.31.200/api/relay` (or your configured master IP).
+   * URL: `http://192.168.0.200/api/relay` (or your configured master IP).
    * Method: **POST**.
    * Headers: `X-Requested-With` = `XMLHttpRequest` and `Authorization` =
      `Basic ` followed by the **Base64 Encoded** variable from step 3.

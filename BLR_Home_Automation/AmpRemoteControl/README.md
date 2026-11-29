@@ -19,12 +19,12 @@ audio path have been verified with suitable equipment.
 3. Check the [FR6311 wiring](#fr6311-control-wiring) and verify the complete
    analog circuit and supply against the datasheet before applying power.
 4. The receiver connects to home Wi-Fi automatically. On the same network,
-   open `http://192.168.31.201/`. For recovery, open Serial Monitor at 115200
+   open `http://192.168.0.201/`. For recovery, open Serial Monitor at 115200
    baud, connect to the `AV-Receiver` access point using its randomly generated
    password printed there, and open `http://192.168.5.1/`.
 
 The receiver first uses DHCP to discover the gateway, subnet and DNS, then
-reconnects using the requested fixed address `192.168.31.201`. Reserve that
+reconnects using the requested fixed address `192.168.0.201`. Reserve that
 address for this receiver or exclude it from the router's DHCP pool; automatic
 IP conflict detection is not provided. If the discovered subnet does not
 contain that address, the home connection cannot be configured. The receiver
@@ -77,7 +77,7 @@ On the master serial monitor, receiver probe failures report whether connecting,
 sending, or receiving the health response failed. If the receiver page opens
 directly but AVR control stays offline, check the master's home Wi-Fi
 connection, amplifier relay state and these probe messages. Open
-`http://192.168.31.201/api/health` on home Wi-Fi; the response should be
+`http://192.168.0.201/api/health` on home Wi-Fi; the response should be
 `AV-Receiver`. A browser reaching the receiver does not guarantee that the
 master can reach it.
 
